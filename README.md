@@ -2,7 +2,7 @@
 
 Pagina pubblica per scaricare le versioni di FM-1 MIDI Station.
 
-Il codice sorgente dell’app rimane nel repository [fm-1-midi-station](https://github.com/tongatron/fm-1-midi-station-app).
+Il codice sorgente dell’app rimane nel repository [fm-1-midi-station-app](https://github.com/tongatron/fm-1-midi-station-app).
 
 ## Pubblicazione
 

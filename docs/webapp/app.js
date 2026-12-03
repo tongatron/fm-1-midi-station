@@ -35,7 +35,7 @@ function renderGrid() {
       button.className = 'step' + (state.pattern[track][step] ? ' active' : '');
       button.dataset.track = track;
       button.dataset.step = step;
-      button.setAttribute('aria-label', name + ', step ' + (step + 1));
+      button.setAttribute('aria-label', `${name}, step ${step + 1}`);
       button.setAttribute('aria-pressed', String(state.pattern[track][step]));
       button.addEventListener('click', () => {
         state.pattern[track][step] = !state.pattern[track][step];
@@ -49,12 +49,19 @@ function renderGrid() {
 
 function highlightStep() {
   grid.querySelectorAll('.playing').forEach(element => element.classList.remove('playing'));
-  grid.querySelectorAll('[data-step="' + state.step + '"]').forEach(element => element.classList.add('playing'));
-  readout.textContent = 'Step ' + (state.step + 1) + ' / ' + stepCount;
+  grid.querySelectorAll(`[data-step="${state.step}"]`).forEach(element => element.classList.add('playing'));
+  readout.textContent = `Step ${state.step + 1} / ${stepCount}`;
 }
 
 function send(message) {
   if (state.output) state.output.send(message);
+}
+
+function connectionType(output) {
+  const label = `${output.name || ''} ${output.manufacturer || ''}`.toLowerCase();
+  if (/ble|bluetooth|wireless/.test(label)) return 'BLE';
+  if (/usb|midi cable|interface|focusrite|roland|arturia|akai|m-audio/.test(label)) return 'USB/cavo';
+  return 'MIDI';
 }
 
 function tick() {
@@ -90,15 +97,24 @@ function updateOutputs() {
   state.outputs.forEach((output, index) => {
     const option = document.createElement('option');
     option.value = index;
-    option.textContent = output.name || 'Porta MIDI ' + (index + 1);
+    option.textContent = `${output.name || `Porta MIDI ${index + 1}`} · ${connectionType(output)}`;
     outputSelect.appendChild(option);
   });
   state.output = state.outputs[0] || null;
   outputSelect.disabled = state.outputs.length === 0;
   if (state.output) {
-    midiStatus.textContent = (state.output.name || 'Porta MIDI') + ' collegata';
+    midiStatus.textContent = `${state.output.name || 'Porta MIDI'} collegata · ${connectionType(state.output)}`;
     statusDot.classList.add('connected');
+  } else {
+    statusDot.classList.remove('connected');
   }
+}
+
+function refreshMidiPorts() {
+  if (!state.midiAccess) return;
+  state.outputs = [...state.midiAccess.outputs.values()];
+  updateOutputs();
+  if (!state.outputs.length) midiStatus.textContent = 'Collega FM-1 via USB/cavo o BLE';
 }
 
 async function connectMidi() {
@@ -108,11 +124,10 @@ async function connectMidi() {
   }
   try {
     state.midiAccess = await navigator.requestMIDIAccess({ sysex: false });
-    state.outputs = [...state.midiAccess.outputs.values()];
-    updateOutputs();
-    if (!state.outputs.length) midiStatus.textContent = 'Nessuna uscita MIDI rilevata';
+    state.midiAccess.onstatechange = refreshMidiPorts;
+    refreshMidiPorts();
   } catch (error) {
-    midiStatus.textContent = 'Accesso MIDI negato: ' + error.message;
+    midiStatus.textContent = `Accesso MIDI negato: ${error.message}`;
   }
 }
 
@@ -153,16 +168,15 @@ function parseMidiFile(buffer) {
   const bytes = new Uint8Array(buffer);
   const text = offset => String.fromCharCode(...bytes.slice(offset, offset + 4));
   if (text(0) !== 'MThd') throw new Error('File MIDI non valido');
-  const view = new DataView(buffer);
-  const headerLength = view.getUint32(4);
-  const tracks = view.getUint16(10);
-  const division = view.getUint16(12);
+  const headerLength = new DataView(buffer).getUint32(4);
+  const tracks = new DataView(buffer).getUint16(10);
+  const division = new DataView(buffer).getUint16(12);
   if (division & 0x8000) throw new Error('Divisione MIDI SMPTE non supportata');
   let offset = 8 + headerLength;
   const notes = [];
   for (let track = 0; track < tracks && offset + 8 <= bytes.length; track += 1) {
     if (text(offset) !== 'MTrk') break;
-    const length = view.getUint32(offset + 4);
+    const length = new DataView(buffer).getUint32(offset + 4);
     const end = offset + 8 + length;
     offset += 8;
     let tick = 0;
@@ -202,7 +216,7 @@ async function importMidiFile(file) {
   try {
     state.pattern = parseMidiFile(await file.arrayBuffer());
     renderGrid();
-    midiStatus.textContent = 'Importato: ' + file.name;
+    midiStatus.textContent = `Importato: ${file.name}`;
   } catch (error) {
     midiStatus.textContent = error.message;
   }
